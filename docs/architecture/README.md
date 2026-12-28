@@ -85,6 +85,7 @@ counts as empty after three readings. The plugin reads as many as 10 pages of 20
 | A device refuses the login | offline, and left alone for 15 minutes, or until it offers the login again |
 | A device answers the proof with an error, or ends a session at once | offline, and left alone for 15 minutes |
 | No answer comes to a proof | offline, and left alone for 15 minutes; a device that signed in before for one minute the first time |
+| Five logins to new addresses are running, or have failed within half an hour | the next new address waits until one of them has ended well |
 | Five logins fail within half an hour | no new address is signed in to for the rest of it; addresses at which a device signed in within the last 30 days go on, also after a restart |
 | The plugin restarts, or another replica takes over | the device is left alone for the rest of the time |
 | The storage cannot be read | no device is signed in to until it can |
