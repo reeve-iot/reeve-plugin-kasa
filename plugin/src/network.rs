@@ -62,6 +62,11 @@ struct Device {
     status: Arc<Mutex<Status>>,
 }
 
+struct Places {
+    known: Semaphore,
+    others: Semaphore,
+}
+
 pub struct Kept {
     pub memory: Memory,
     pub holds: Arc<Holds>,
@@ -271,8 +276,11 @@ impl Shared {
         }
         let permit = Permit { holds: holds.clone(), ip, allows_proofs: true };
         let session = Session::open(self.config.account.as_ref(), found, permit).await;
-        if matches!(session, Ok(_) | Err(Trouble::OtherPlugin | Trouble::Unsupported(_))) {
-            holds.welcome(ip).await;
+        match session {
+            Ok(_) => holds.welcome(ip).await,
+            Err(Trouble::OtherPlugin | Trouble::Unsupported(_)) => holds.clear(ip).await,
+            Err(Trouble::Damaged | Trouble::Refused(_)) => holds.acquit(ip).await,
+            Err(_) => {}
         }
         if let Err(trouble) = &session {
             holds.put(ip, trouble).await;
@@ -283,7 +291,7 @@ impl Shared {
     async fn search_once(self: &Arc<Self>) -> Vec<String> {
         let search = search(&self.config).await;
         let mut troubles = search.troubles;
-        let gate = Arc::new(Semaphore::new(LOGINS_AT_ONCE));
+        let places = Arc::new(Places { known: Semaphore::new(LOGINS_AT_ONCE), others: Semaphore::new(LOGINS_AT_ONCE) });
         let mut logins = JoinSet::new();
         let mut waiting = 0;
         let mut is_closed = false;
@@ -291,10 +299,9 @@ impl Shared {
             if self.pass_on(&found) {
                 continue;
             }
-            let (shared, gate) = (self.clone(), gate.clone());
+            let (shared, places) = (self.clone(), places.clone());
             logins.spawn(async move {
-                let _turn = gate.acquire_owned().await;
-                let outcome = shared.greet(&found).await;
+                let outcome = shared.greet(&found, &places).await;
                 (*found.address.ip(), outcome)
             });
         }
@@ -322,8 +329,16 @@ impl Shared {
         troubles
     }
 
-    async fn greet(self: &Arc<Self>, found: &Found) -> Result<(), Trouble> {
-        if let Some(outcome) = self.open_without_a_login(found).await {
+    async fn greet(self: &Arc<Self>, found: &Found, places: &Places) -> Result<(), Trouble> {
+        if self.kept().is_some_and(|kept| kept.holds.knows(*found.address.ip())) {
+            let _place = places.known.acquire().await;
+            return self.admit(self.sign_in(found).await?, found);
+        }
+        let opened = {
+            let _place = places.others.acquire().await;
+            self.open_without_a_login(found).await
+        };
+        if let Some(outcome) = opened {
             return self.admit(outcome?, found);
         }
         let _turn = self.turn(found).await?;

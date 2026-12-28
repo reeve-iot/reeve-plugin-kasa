@@ -46,7 +46,8 @@ The holder searches when it starts, every 5 minutes, when the first wait after a
 between two searches. It asks by broadcast on each network interface and each listed address by itself, on both ports, and
 listens for 6 seconds. An answer counts only when it comes from a network of this
 machine, or from the listed address that was asked. A device of the Tapo family is left to the other plugin. A listed address without an answer is tried on
-port 9999 and then with KLAP. A new address is signed in to, at most 4 at once. **What a device is comes from the device itself after the login, never
+port 9999 and then with KLAP. Known addresses are signed in to 4 at a time,
+new ones when they have a turn, and one that waits for its turn holds up no other device. **What a device is comes from the device itself after the login, never
 from its announcement**: the MAC address in its device information is its identity, and its list of sockets or components tells a plug
 from a strip and a hub.
 

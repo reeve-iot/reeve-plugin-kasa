@@ -906,6 +906,7 @@ fn announce(asked: Ipv4Addr, answers_from: Ipv4Addr, port: u16) {
 }
 
 struct Host {
+    address: Ipv4Addr,
     port: u16,
     visits: Arc<AtomicUsize>,
 }
@@ -928,7 +929,7 @@ impl Host {
                 answer(&mut visitor, &String::from_utf8_lossy(&request[..size]));
             }
         });
-        Host { port, visits }
+        Host { address, port, visits }
     }
 
     fn visits(&self) -> usize {
@@ -1561,6 +1562,21 @@ fn a_login_to_a_device_of_the_other_plugin_is_no_failed_one() {
 
     let (_, holds) = holds_in(&stored);
     assert_eq!((&holds["failures"], &holds["held"], device.proofs()), (&json!([]), &json!({}), 1));
+    assert_eq!(holds["known"], json!({}));
+}
+
+#[test]
+fn a_good_login_with_an_unusable_answer_is_no_failed_one() {
+    let device = simulate(Model::NewPlug);
+    device.face().info["mac"] = json!(null);
+    let stored = Stored::default();
+    let harness = plugin_that_remembers(Arc::new(AtomicBool::new(true)), stored.clone());
+    let instance = harness.create(configured_slowly(&device));
+    instance.start().unwrap();
+
+    wait_health(&instance, "its answer cannot be read");
+
+    assert_eq!((&holds_in(&stored).1["failures"], device.proofs()), (&json!([]), 1));
 }
 
 #[test]
@@ -1653,4 +1669,56 @@ fn good_new_devices_wait_for_their_turn_beside_failed_logins() {
 
     let (_, message) = wait_health(&instance, "it rejected the TP-Link account");
     assert!(!message.contains("Too many logins"), "{message}");
+}
+
+#[test]
+fn new_devices_that_wait_for_their_turn_hold_up_no_known_one() {
+    let plug = |number: usize, password: &str| {
+        simulate_with(Model::NewPlug, |options| {
+            options.login = Login::Klap;
+            options.port = 8080;
+            options.mac = format!("5C-62-8B-01-04-{number:02}");
+            options.password = password.into();
+        })
+    };
+    let silent: Vec<Host> = (0..12).map(|_| Host::start_at(address(), 8080, |_, _| std::thread::park())).collect();
+    let known: Vec<Simulator> = (0..5).map(|number| plug(number, PASSWORD)).collect();
+    let wrong: Vec<Simulator> = (5..9).map(|number| plug(number, "guessed")).collect();
+    let old: Vec<Simulator> = (90..96)
+        .map(|number| {
+            simulate_with(Model::Plug, |options| {
+                options.mac = format!("5C-62-8B-01-04-{number}");
+                options.answers_discovery = false;
+            })
+        })
+        .collect();
+    let stored = Stored::default();
+    let harness = plugin_that_remembers(Arc::new(AtomicBool::new(true)), stored.clone());
+    let instance = harness.create(configured(&known.iter().chain(&wrong).collect::<Vec<_>>()));
+    instance.start().unwrap();
+    let all_up = |harness: &Harness| {
+        for number in 0..5 {
+            state(harness, &format!("kasa-5c628b0104{number:02}"), |_| true);
+        }
+    };
+    all_up(&harness);
+    wait_until("four failures are noted", || {
+        let (_, holds) = holds_in(&stored);
+        holds["failures"].as_array().unwrap().len() == 4 && holds["held"].as_object().unwrap().len() == 4
+    });
+    instance.stop().unwrap();
+
+    let harness = plugin_that_remembers(Arc::new(AtomicBool::new(true)), stored);
+    let mut fields = configured(&known.iter().chain(&old).collect::<Vec<_>>());
+    let addresses = silent.iter().map(|host| host.address.to_string()).chain([fields["addresses"].as_str().unwrap().to_owned()]);
+    fields["addresses"] = json!(addresses.collect::<Vec<_>>().join(","));
+    let instance = harness.create(fields);
+    instance.start().unwrap();
+    all_up(&harness);
+    for number in 90..96 {
+        state(&harness, &format!("kasa-5c628b0104{number}"), |_| true);
+    }
+
+    let visited = silent.iter().filter(|host| host.visits() > 0).count();
+    assert!(visited < 6, "{visited} of the new devices went first");
 }
