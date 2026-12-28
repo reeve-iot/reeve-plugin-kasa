@@ -245,11 +245,12 @@ impl Stored {
 pub struct Permit {
     pub holds: Arc<Holds>,
     pub ip: Ipv4Addr,
+    pub allows_proofs: bool,
 }
 
 impl Permit {
     pub async fn is_given(&self) -> bool {
-        self.holds.before_a_proof(self.ip).await
+        self.allows_proofs && self.holds.before_a_proof(self.ip).await
     }
 }
 

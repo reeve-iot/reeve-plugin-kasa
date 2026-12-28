@@ -18,6 +18,8 @@ use crate::trouble::Trouble;
 
 const PAGE: usize = 10;
 const MOST_PAGES: usize = 13;
+const MOST_SOCKETS: usize = 10;
+const MOST_BEHIND_A_HUB: usize = 64;
 const LOG_PAGE: usize = 20;
 const MOST_LOG_PAGES: usize = 10;
 const EMPTY_LOOKS_THAT_COUNT: u32 = 3;
@@ -109,25 +111,28 @@ pub enum PressKind {
 
 impl Session {
     pub async fn open_without_a_login(found: &Found) -> Result<Session, Trouble> {
-        Session::over_old(Link::old(found.address)).await
+        let address = match found.speech {
+            Speech::Unknown => SocketAddrV4::new(*found.address.ip(), legacy::DEFAULT_PORT),
+            _ => found.address,
+        };
+        Session::over_old(Link::old(address)).await
     }
 
     pub async fn open(account: Option<&Account>, found: &Found, permit: Permit) -> Result<Session, Trouble> {
-        match (found.speech, account) {
-            (Speech::Old, _) => Session::open_without_a_login(found).await,
-            (Speech::KlapOld, Some(account)) => Session::over_old(Link::klap(account, found.address, permit).await?).await,
-            (Speech::KlapNew, Some(account)) => Session::over_new(Link::klap(account, found.address, permit).await?).await,
-            (Speech::KlapOld | Speech::KlapNew, None) => Err(Trouble::NoAccount),
-            (Speech::Unknown, account) => {
-                let old = Session::over_old(Link::old(SocketAddrV4::new(*found.address.ip(), legacy::DEFAULT_PORT))).await;
-                let Some(account) = account.filter(|_| matches!(old, Err(Trouble::Unreachable))) else { return old };
-                let link = Link::klap(account, SocketAddrV4::new(*found.address.ip(), USUAL_KLAP_PORT), permit).await?;
-                match link.ask("get_device_info", None).await {
-                    Ok(_) => Session::over_new(link).await,
-                    Err(Trouble::Damaged | Trouble::Refused(_)) => Session::over_old(link).await,
-                    Err(trouble) => Err(trouble),
-                }
-            }
+        let address = match found.speech {
+            Speech::Unknown => SocketAddrV4::new(*found.address.ip(), USUAL_KLAP_PORT),
+            _ => found.address,
+        };
+        let Some(account) = account else { return Err(without_an_account(address, permit).await) };
+        let link = Link::klap(account, address, permit).await?;
+        match found.speech {
+            Speech::Old | Speech::KlapOld => Session::over_old(link).await,
+            Speech::KlapNew => Session::over_new(link).await,
+            Speech::Unknown => match link.ask("get_device_info", None).await {
+                Ok(_) => Session::over_new(link).await,
+                Err(Trouble::Damaged | Trouble::Refused(_)) => Session::over_old(link).await,
+                Err(trouble) => Err(trouble),
+            },
         }
     }
 
@@ -180,6 +185,7 @@ impl Session {
         match self.dialect {
             Dialect::Old => {
                 let info = self.link.ask_old("system", "get_sysinfo", json!({}), None).await?;
+                Trouble::unless_more_than(MOST_SOCKETS, info["children"].as_array().map_or(0, Vec::len))?;
                 let reading = self.checked(&info, Reading::of_old(&self.mac, &info))?;
                 Ok(vec![self.metered(reading, with_meters).await?])
             }
@@ -190,11 +196,11 @@ impl Session {
             }
             Dialect::Strip => {
                 let info = self.link.ask("get_device_info", None).await?;
-                let children = self.link.children().await?;
+                let children = self.link.children(MOST_SOCKETS).await?;
                 let reading = self.checked(&info, Reading::of_strip(&self.mac, &info, &children))?;
                 Ok(vec![self.metered(reading, with_meters).await?])
             }
-            Dialect::Hub => Ok(self.link.children().await?.iter().filter_map(Reading::of_hub_child).collect()),
+            Dialect::Hub => Ok(self.link.children(MOST_BEHIND_A_HUB).await?.iter().filter_map(Reading::of_hub_child).collect()),
         }
     }
 
@@ -426,13 +432,14 @@ impl Link {
         Ok(list.iter().filter_map(|component| component["id"].as_str().map(str::to_owned)).collect())
     }
 
-    async fn children(&self) -> Result<Vec<Value>, Trouble> {
+    async fn children(&self, most: usize) -> Result<Vec<Value>, Trouble> {
         let mut children = Vec::new();
         for page in 0..MOST_PAGES {
             let mut list = self.ask("get_child_device_list", Some(json!({"start_index": page * PAGE}))).await?;
             let Value::Array(part) = list["child_device_list"].take() else { return Err(Trouble::Damaged) };
             let is_last = part.len() < PAGE;
             children.extend(part);
+            Trouble::unless_more_than(most, children.len())?;
             if is_last {
                 break;
             }
@@ -447,6 +454,14 @@ fn told_by(gate: &Gate, trouble: Trouble) -> Trouble {
         (Trouble::Unreachable | Trouble::Damaged, Some(Fault::NoAnswer)) => Trouble::Unreachable,
         (Trouble::Unreachable | Trouble::Damaged, Some(Fault::UnusableAnswer)) => Trouble::Damaged,
         (trouble, _) => trouble,
+    }
+}
+
+async fn without_an_account(address: SocketAddrV4, permit: Permit) -> Trouble {
+    let Ok(gate) = Gate::open(address, Permit { allows_proofs: false, ..permit }).await else { return Trouble::Unreachable };
+    match sign_in(&Account { email: String::new(), password: String::new() }, &gate).await {
+        Ok(_) | Err(Trouble::WrongAccount | Trouble::NotStored) => Trouble::NoAccount,
+        Err(trouble) => trouble,
     }
 }
 

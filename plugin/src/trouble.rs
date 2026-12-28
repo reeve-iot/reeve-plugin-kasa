@@ -55,6 +55,13 @@ impl Trouble {
         CODES.iter().find(|(_, trouble)| trouble == self).map(|(code, _)| *code)
     }
 
+    pub fn unless_more_than(most: usize, count: usize) -> Result<(), Trouble> {
+        if count <= most {
+            return Ok(());
+        }
+        Err(Trouble::Unsupported(format!("it names more than {most} sockets or devices behind it, which no such device has")))
+    }
+
     pub fn is_a_failed_proof(&self) -> bool {
         matches!(self, Trouble::WrongAccount | Trouble::LoginFailed)
     }
@@ -74,7 +81,7 @@ impl fmt::Display for Trouble {
                 "it asks for a login; enter the e-mail and the password of the TP-Link account it was set up with"
             }
             Trouble::LoginRefused => {
-                "it refused the login; turn Third-Party Compatibility on in the Kasa or Tapo app (Me, Third-Party Services), or off and on again"
+                "it refused the login; for a Kasa device, turn Third-Party Compatibility on in the Kasa or Tapo app (Me, Third-Party Services), or off and on again; for a Tapo device, use the plugin TP-Link Tapo"
             }
             Trouble::LoginFailed => {
                 "the login did not succeed; it is asked again in a quarter of an hour, so that it does not lock itself"

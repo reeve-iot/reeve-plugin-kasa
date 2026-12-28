@@ -90,7 +90,7 @@ stay the same when the device gets another address or another name. The name is 
 | it does not answer | Check the power and the Wi-Fi reception of the device, and its address when it is listed. |
 | it asks for a login | Enter the e-mail and the password of the TP-Link account. |
 | it rejected the TP-Link account | Correct the e-mail and the password. They are those of the account the device was set up with, also when the device is shared with another account. |
-| it refused the login | Turn Third-Party Compatibility on in the Kasa or Tapo app (Me, Third-Party Services), or off and on again. |
+| it refused the login | For a Kasa device, turn Third-Party Compatibility on in the Kasa or Tapo app (Me, Third-Party Services), or off and on again. For a Tapo device, use the plugin TP-Link Tapo. |
 | Too many logins failed within half an hour | Correct the e-mail and the password. Without a change, new devices are signed in to again after half an hour. Devices that signed in within the last 30 days go on; one of them at a new address waits like a new device. |
 | the login did not succeed | Check that the device works in the app. It is asked again after a quarter of an hour. |
 | the connection broke during the login | Nothing. A device that signed in before is asked again after a minute the first time, any other after a quarter of an hour. |

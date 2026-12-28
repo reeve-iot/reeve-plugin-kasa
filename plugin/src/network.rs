@@ -222,12 +222,26 @@ impl Shared {
     }
 
     pub async fn sign_in(&self, found: &Found) -> Result<Session, Trouble> {
+        match self.open_without_a_login(found).await {
+            Some(outcome) => outcome,
+            None => self.log_in(found).await,
+        }
+    }
+
+    async fn open_without_a_login(&self, found: &Found) -> Option<Result<Session, Trouble>> {
         if let Some(trouble) = &found.trouble {
-            return Err(trouble.clone());
+            return Some(Err(trouble.clone()));
         }
-        if found.speech == Speech::Old {
-            return Session::open_without_a_login(found).await;
+        match found.speech {
+            Speech::KlapOld | Speech::KlapNew => None,
+            Speech::Old => Some(Session::open_without_a_login(found).await),
+            Speech::Unknown => {
+                Some(Session::open_without_a_login(found).await).filter(|outcome| !matches!(outcome, Err(Trouble::Unreachable)))
+            }
         }
+    }
+
+    async fn log_in(&self, found: &Found) -> Result<Session, Trouble> {
         let holds = &self.kept().ok_or(Trouble::Unreachable)?.holds;
         if holds.is_closed() {
             return Err(Trouble::Closed);
@@ -236,10 +250,13 @@ impl Shared {
         if let Some(trouble) = holds.on(ip) {
             return Err(trouble);
         }
-        let session = Session::open(self.config.account.as_ref(), found, Permit { holds: holds.clone(), ip }).await;
-        match &session {
-            Ok(_) => holds.welcome(ip).await,
-            Err(trouble) => holds.put(ip, trouble).await,
+        let permit = Permit { holds: holds.clone(), ip, allows_proofs: true };
+        let session = Session::open(self.config.account.as_ref(), found, permit).await;
+        if matches!(session, Ok(_) | Err(Trouble::OtherPlugin | Trouble::Unsupported(_))) {
+            holds.welcome(ip).await;
+        }
+        if let Err(trouble) = &session {
+            holds.put(ip, trouble).await;
         }
         session
     }
@@ -287,15 +304,14 @@ impl Shared {
     }
 
     async fn greet(self: &Arc<Self>, found: &Found) -> Result<(), Trouble> {
-        if self.kept().is_some_and(|kept| {
-            found.speech != Speech::Old
-                && found.trouble.is_none()
-                && kept.holds.on(*found.address.ip()).is_none()
-                && kept.holds.keeps_out(*found.address.ip())
-        }) {
+        if let Some(outcome) = self.open_without_a_login(found).await {
+            return self.admit(outcome?, found);
+        }
+        let ip = *found.address.ip();
+        if self.kept().is_some_and(|kept| kept.holds.on(ip).is_none() && kept.holds.keeps_out(ip)) {
             return Err(Trouble::TooManyFailures);
         }
-        let session = self.sign_in(found).await?;
+        let session = self.log_in(found).await?;
         self.admit(session, found)
     }
 

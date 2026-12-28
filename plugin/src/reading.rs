@@ -1,6 +1,8 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 
+const LONGEST_NAME: usize = 64;
+const LONGEST_ID: usize = 64;
 const USUAL_KELVINS: (u16, u16) = (2500, 6500);
 const OLD_KELVINS: (u16, u16) = (2700, 6500);
 const OLD_KELVINS_BY_MODEL: [(&str, (u16, u16)); 8] = [
@@ -199,7 +201,7 @@ impl Reading {
     }
 
     pub fn of_hub_child(child: &Value) -> Option<Reading> {
-        let wire_id = child["device_id"].as_str()?.to_owned();
+        let wire_id = child["device_id"].as_str().filter(|id| id.len() <= LONGEST_ID)?.to_owned();
         let is_online = child["status"].as_str().is_none_or(|status| status == "online");
         let battery = Battery {
             is_low: child["at_low_battery"].as_bool(),
@@ -233,11 +235,16 @@ pub fn family(info: &Value) -> &str {
 
 pub fn name(info: &Value) -> String {
     if let Some(alias) = info["alias"].as_str().filter(|alias| !alias.trim().is_empty()) {
-        return alias.to_owned();
+        return bounded(alias);
     }
     let nickname = info["nickname"].as_str().and_then(|text| STANDARD.decode(text).ok());
     let nickname = nickname.and_then(|bytes| String::from_utf8(bytes).ok()).filter(|name| !name.trim().is_empty());
-    nickname.unwrap_or_else(|| info["model"].as_str().map_or_else(|| "Kasa".to_owned(), |model| format!("Kasa {model}")))
+    let model = || info["model"].as_str().map_or_else(|| "Kasa".to_owned(), |model| format!("Kasa {model}"));
+    bounded(&nickname.unwrap_or_else(model))
+}
+
+pub fn bounded(name: &str) -> String {
+    name.chars().take(LONGEST_NAME).collect()
 }
 
 fn socket(index: usize, child: &Value) -> Option<Socket> {
@@ -266,7 +273,7 @@ fn old_socket(child: &Value, device_id: &str) -> Option<Socket> {
     let alias = child["alias"].as_str().filter(|alias| !alias.is_empty());
     Some(Socket {
         number,
-        name: alias.map_or_else(|| format!("Socket {number}"), str::to_owned),
+        name: alias.map_or_else(|| format!("Socket {number}"), bounded),
         on: flag(&child["state"])?,
         wire_id: Some(if id.len() == 2 { format!("{device_id}{id}") } else { id.to_owned() }),
         meter: None,

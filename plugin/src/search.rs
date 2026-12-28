@@ -14,6 +14,7 @@ use tokio::time::{Instant, timeout_at};
 
 use crate::addresses::{Neighbourhood, may_be_a_device};
 use crate::config::Config;
+use crate::reading::bounded;
 use crate::trouble::Trouble;
 
 const MOST_ANSWERS: usize = 512;
@@ -208,7 +209,7 @@ fn read_new(ip: Ipv4Addr, answer: &Value) -> Option<Found> {
 }
 
 fn not_served(model: Option<&str>) -> Trouble {
-    let model = model.unwrap_or("device of another kind");
+    let model = bounded(model.unwrap_or("device of another kind"));
     Trouble::Unsupported(format!(
         "it is a {model}, which is not a plug, strip, switch, dimmer, light or hub that this plugin serves"
     ))

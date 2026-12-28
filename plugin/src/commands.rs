@@ -5,7 +5,7 @@ use reeve_plugin::{Error, Result, codes};
 use serde_json::{Value, json};
 
 use crate::devices::{HEAT, OFF};
-use crate::reading::{Body, Light, Radiator, Reading, Tone};
+use crate::reading::{Body, Light, Radiator, Reading, Service, Tone};
 
 const KELVIN_TOLERANCE: u16 = 50;
 
@@ -56,8 +56,9 @@ impl Change {
         }
     }
 
-    pub fn parts(&self) -> usize {
+    pub fn parts(&self, reading: &Reading) -> usize {
         match self {
+            Change::Light(Shade { brightness: Some(_), .. }) if has_two_steps(reading) => 2,
             Change::Sockets(wanted) => wanted.len(),
             Change::Radiator { target, heats } => usize::from(target.is_some()) + usize::from(heats.is_some()),
             Change::Switch(_) | Change::Light(_) => 1,
@@ -78,6 +79,10 @@ impl Change {
             _ => false,
         }
     }
+}
+
+fn has_two_steps(reading: &Reading) -> bool {
+    matches!(reading.body, Body::Light(Light { service: Service::OldDimmer, .. }))
 }
 
 impl Shade {

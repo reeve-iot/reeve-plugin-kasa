@@ -105,6 +105,8 @@ counts as empty after three readings. The plugin reads as many as 10 pages of 20
 | The instance stops during a command | the command fails and says whether it was sent |
 | Reeve does not take a report | a line in the log, once until Reeve takes a report of the device again; the next poll reports again |
 | More than 512 answers to one question | the search is cut off and says so |
+| A strip names more than 10 sockets, or a hub more than 64 devices | offline with that reason, and asked again after 15 minutes at the latest |
+| A name is longer than 64 characters | the rest of it is left out |
 | More than 128 devices | the others are named in the health |
 
 ## Rules for contributors
@@ -112,8 +114,9 @@ counts as empty after three readings. The plugin reads as many as 10 pages of 20
 - The e-mail and the password live in `Account`, whose debug output hides them. No message and no log line contains them.
 - A failed login puts a hold on the address, which outlives the process. Every login goes through `Shared::sign_in` or
   `Worker::renewed`, and keeps to one at a time; devices lock themselves after a number of failed ones.
-- Nothing connects to a device except the gate, and to no address that `may_be_a_device` refuses.
-- Nothing about a device is taken from an announcement except its address and the first guess at its kind.
+- Over KLAP nothing connects to a device except the gate. Over port 9999 the crate connects itself. Neither goes to an address that
+  `may_be_a_device` refuses.
+- Nothing about a device is taken from an announcement except its address, the port of its login and the first guess at its kind.
 - Only `LegacyTransport` and `KlapTransport` of `kasa-core` are used, never `connect`, which tries every login it knows.
 - An address goes through `may_be_a_device` before anything is sent to it. The name is resolved first, and the plugin connects to
   the address that was checked.

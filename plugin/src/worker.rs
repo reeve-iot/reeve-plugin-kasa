@@ -284,7 +284,7 @@ impl Worker {
                 Err(Error::coded(codes::TIMEOUT, text))
             }
             Err((done, trouble)) => {
-                let parts = change.parts();
+                let parts = change.parts(&reading);
                 let text =
                     format!("{}: {trouble}. {done} of {parts} parts of the command were carried out before.", reading.name);
                 Err(Error::coded(codes::TIMEOUT, text))
